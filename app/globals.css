@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f4f7f4;
+  --foreground: #183127;
 }
 
 @theme inline {
@@ -12,15 +12,101 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
+/* @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;
     --foreground: #ededed;
   }
-}
+} */
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+.leave-calendar {
+  --rdp-accent-color: #176b57;
+  --rdp-accent-background-color: #e8f4ed;
+  --rdp-day-height: 2.65rem;
+  --rdp-day-width: 2.65rem;
+  --rdp-day_button-height: 2.4rem;
+  --rdp-day_button-width: 2.4rem;
+  --rdp-nav_button-height: 2.4rem;
+  --rdp-nav_button-width: 2.4rem;
+  --rdp-nav-height: 2.75rem;
+  --rdp-weekday-opacity: 1;
+
+  color: #243b2f;
+}
+
+.leave-calendar .rdp-month_caption {
+  color: #183127;
+  font-size: 1rem;
+}
+
+.leave-calendar .rdp-weekday {
+  color: #829187;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.leave-calendar .rdp-button_previous,
+.leave-calendar .rdp-button_next {
+  border-radius: 0.75rem;
+  color: #176b57;
+  transition: background-color 150ms ease;
+}
+
+.leave-calendar .rdp-button_previous:hover:not(:disabled),
+.leave-calendar .rdp-button_next:hover:not(:disabled) {
+  background-color: #e8f4ed;
+}
+
+.leave-calendar .rdp-day_button {
+  border-radius: 0.8rem;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 150ms ease;
+}
+
+.leave-calendar .rdp-day_button:hover:not(:disabled) {
+  background-color: #e8f4ed;
+  color: #145743;
+}
+
+.leave-calendar .rdp-day_button:focus-visible {
+  outline: 2px solid #176b57;
+  outline-offset: 2px;
+}
+
+.leave-calendar .rdp-today:not(.leave-calendar-reserved) .rdp-day_button {
+  color: #176b57;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px #8bb9a5;
+}
+
+.leave-calendar .leave-calendar-reserved .rdp-day_button {
+  border-color: #f2c8bf;
+  background-color: #fff0ec;
+  color: #a34032;
+  font-weight: 700;
+}
+
+.leave-calendar .leave-calendar-reserved .rdp-day_button:hover:not(:disabled) {
+  border-color: #eaa99c;
+  background-color: #fde2dc;
+  color: #8e3025;
+}
+
+@media (max-width: 360px) {
+  .leave-calendar {
+    --rdp-day-height: 2.35rem;
+    --rdp-day-width: 2.35rem;
+    --rdp-day_button-height: 2.15rem;
+    --rdp-day_button-width: 2.15rem;
+  }
 }
