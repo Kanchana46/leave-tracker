@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DayPicker } from "react-day-picker";
 import { format, parseISO } from "date-fns";
@@ -10,18 +10,21 @@ import { supabase } from "@/lib/supabase";
 export default function Home() {
   const router = useRouter();
   const [reserved, setReserved] = useState<Date[]>([]);
+  const [selected, setSelected] = useState<Date[]>([]);
   const [endMonth, setEndMonth] = useState<Date | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const today = new Date();
-    setEndMonth(
-      new Date(
-        today.getFullYear(),
-        today.getMonth() + (today.getDate() > 20 ? 1 : 0),
-        1
-      )
-    );
+    startTransition(() => {
+      setEndMonth(
+        new Date(
+          today.getFullYear(),
+          today.getMonth() + (today.getDate() > 20 ? 1 : 0),
+          1
+        )
+      );
+    });
 
     async function load() {
       const { data, error } = await supabase.from("leaves").select("leave_date");
@@ -47,8 +50,8 @@ export default function Home() {
             Team leave calendar
           </h1>
           <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-600 sm:text-base">
-            Plan time away together. Choose a date to see who is off or request
-            leave.
+            Plan time away together. Choose dates to check availability and
+            request leave.
           </p>
         </header>
 
@@ -85,7 +88,7 @@ export default function Home() {
                 Reserved
               </span>
               <span className="text-xs text-slate-500">
-                Select a date for details
+                Select one or more dates to request leave
               </span>
             </div>
 
@@ -101,12 +104,11 @@ export default function Home() {
             <div className="leave-calendar mx-auto w-fit max-w-full overflow-x-auto rounded-2xl bg-[#fafcf9] p-2 sm:p-3">
               {endMonth ? (
                 <DayPicker
-                  mode="single"
+                  mode="multiple"
                   className="mx-auto"
                   endMonth={endMonth}
-                  onDayClick={(day) =>
-                    router.push(`/date/${format(day, "yyyy-MM-dd")}`)
-                  }
+                  selected={selected}
+                  onSelect={(days) => setSelected(days ?? [])}
                   modifiers={{ reserved }}
                   modifiersClassNames={{ reserved: "leave-calendar-reserved" }}
                 />
@@ -116,6 +118,50 @@ export default function Home() {
                 </p>
               )}
             </div>
+
+            {selected.length > 0 && (
+              <div className="mt-5 rounded-2xl border border-emerald-100 bg-[#f7fbf7] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-[#183127]">
+                    {selected.length}{" "}
+                    {selected.length === 1 ? "date" : "dates"} selected
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSelected([])}
+                    className="text-sm font-medium text-slate-600 underline underline-offset-2"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <ul className="mt-3 flex flex-wrap gap-2">
+                  {[...selected]
+                    .sort((a, b) => a.getTime() - b.getTime())
+                    .map((day) => (
+                      <li
+                        key={format(day, "yyyy-MM-dd")}
+                        className="rounded-full bg-white px-3 py-1 text-sm text-emerald-900 shadow-sm"
+                      >
+                        {format(day, "d MMM yyyy")}
+                      </li>
+                    ))}
+                </ul>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dates = [...selected]
+                      .sort((a, b) => a.getTime() - b.getTime())
+                      .map((day) => format(day, "yyyy-MM-dd"));
+                    router.push(
+                      `/date/${dates[0]}?dates=${dates.join(",")}`
+                    );
+                  }}
+                  className="mt-4 w-full rounded-xl bg-[#176b57] px-4 py-3 font-semibold text-white transition hover:bg-[#145743]"
+                >
+                  Continue to request
+                </button>
+              </div>
+            )}
           </div>
         </section>
 

@@ -1,34 +1,94 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
 import { supabase } from "@/lib/supabase";
 
-type Leave = { id: number; member_name: string };
+type Leave = { id: number; member_name: string; leave_date: string };
+
+function isValidDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const parsed = parseISO(value);
+  return !Number.isNaN(parsed.getTime()) && format(parsed, "yyyy-MM-dd") === value;
+}
+
+function fetchLeaves(dates: string[]) {
+  return supabase
+    .from("leaves")
+    .select("id, member_name, leave_date")
+    .in("leave_date", dates)
+    .order("leave_date")
+    .order("created_at");
+}
 
 function DatePageContent() {
   const { date } = useParams<{ date: string }>();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedDates = searchParams.get("dates");
+  const dateKey = requestedDates ?? date;
+  const rawDates = dateKey ? dateKey.split(",") : [];
+  const hasInvalidDate = rawDates.some((value) => !isValidDate(value));
+  const dates = Array.from(new Set(rawDates.filter(isValidDate)));
   const [members, setMembers] = useState<Leave[]>([]);
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [requesting, setRequesting] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
-    const { data } = await supabase
-      .from("leaves")
-      .select("id, member_name")
-      .eq("leave_date", date)
-      .order("created_at");
-    setMembers(data ?? []);
-    setLoading(false);
-  }, [date]);
+  function removeSelectedDate(dateToRemove: string) {
+    const remainingDates = dates.filter(
+      (selectedDate) => selectedDate !== dateToRemove
+    );
+
+    if (remainingDates.length === 0) {
+      router.replace("/");
+      return;
+    }
+
+    router.replace(
+      `/date/${remainingDates[0]}?dates=${remainingDates.join(",")}`
+    );
+  }
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let cancelled = false;
+
+    async function load() {
+      const selectedDates = dateKey.split(",");
+      if (selectedDates.some((value) => !isValidDate(value))) {
+        return;
+      }
+
+      const { data, error } = await fetchLeaves(
+        Array.from(new Set(selectedDates))
+      );
+      if (cancelled) {
+        return;
+      }
+
+      if (error) {
+        console.error("Error loading leave:", error);
+        setLoadError("Could not load leave data. Please try again later.");
+      } else {
+        setMembers(data ?? []);
+        setLoadError("");
+      }
+      setLoading(false);
+    }
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [dateKey]);
 
   async function requestLeave() {
     const trimmed = name.trim();
@@ -36,22 +96,48 @@ function DatePageContent() {
       setMessage("Please enter your name.");
       return;
     }
-    const { error } = await supabase
-      .from("leaves")
-      .insert({ member_name: trimmed, leave_date: date });
+    if (hasInvalidDate || dates.length === 0) {
+      setMessage(
+        hasInvalidDate
+          ? "The selected dates are invalid. Please choose them again."
+          : "Select at least one date before requesting leave."
+      );
+      return;
+    }
+
+    setRequesting(true);
+    const { error } = await supabase.from("leaves").insert(
+      dates.map((leaveDate) => ({
+        member_name: trimmed,
+        leave_date: leaveDate,
+      }))
+    );
 
     if (error) {
       console.error("Error inserting leave:", error);
       setMessage(
         error.code === "23505"
-          ? "You already reserved this date."
+          ? "You already reserved one or more selected dates."
           : "Something went wrong. Try again."
       );
+      setRequesting(false);
       return;
     }
     setName("");
-    setMessage("Leave requested!");
-    load();
+    setMessage(
+      `Leave requested for ${dates.length} ${
+        dates.length === 1 ? "date" : "dates"
+      }!`
+    );
+    const { data, error: refreshError } = await fetchLeaves(dates);
+    if (refreshError) {
+      console.error("Error refreshing leave:", refreshError);
+      setLoadError("Could not refresh leave data. Please try again later.");
+    } else {
+      setMembers(data ?? []);
+      setLoadError("");
+    }
+    setRequesting(false);
   }
 
   async function removeLeave(leave: Leave) {
@@ -75,6 +161,13 @@ function DatePageContent() {
     setMembers((current) => current.filter((member) => member.id !== leave.id));
     setMessage(`Leave for ${leave.member_name} removed.`);
     setDeletingId(null);
+
+    const remainingDates = dates.filter(
+      (selectedDate) => selectedDate !== leave.leave_date
+    );
+    router.replace(
+      `/date/${remainingDates[0] ?? date}?dates=${remainingDates.join(",")}`
+    );
   }
 
   return (
@@ -82,61 +175,136 @@ function DatePageContent() {
       <Link href="/" className="text-blue-600 text-sm">← Back to calendar</Link>
 
       <h1 className="text-xl font-bold mt-3 mb-4">
-        {format(parseISO(date), "EEEE, d MMMM yyyy")}
+        Request leave
       </h1>
 
-      <section className="bg-white rounded-xl shadow p-4 mb-4">
-        <h2 className="font-semibold mb-2">On leave ({members.length})</h2>
-        {loading ? (
-          <p className="text-gray-500 text-sm">Loading...</p>
-        ) : members.length === 0 ? (
-          <p className="text-gray-500 text-sm">Nobody has reserved this date.</p>
-        ) : (
-          <ul className="space-y-1">
-            {members.map((m) => (
-              <li
-                key={m.id}
-                className="flex items-center justify-between gap-3 bg-red-100 text-red-800 rounded px-3 py-2"
-              >
-                <span className="break-words">{m.member_name}</span>
-                <button
-                  type="button"
-                  onClick={() => removeLeave(m)}
-                  disabled={deletingId !== null}
-                  aria-label={`Remove leave for ${m.member_name}`}
-                  className="shrink-0 rounded border border-red-300 px-2 py-1 text-sm disabled:opacity-50"
-                >
-                  {deletingId === m.id ? "Removing..." : "Remove"}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {hasInvalidDate ? (
+        <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+          The selected dates are invalid. Please choose them again from the calendar.
+        </p>
+      ) : (
+        <>
+          <section className="bg-white rounded-xl shadow p-4 mb-4">
+            <h2 className="font-semibold mb-2">
+              Selected dates ({dates.length})
+            </h2>
+            {dates.length === 0 ? (
+              <p className="text-sm text-gray-500">No dates selected.</p>
+            ) : (
+              <ul className="flex flex-wrap gap-2">
+                {dates.map((selectedDate) => (
+                  <li
+                    key={selectedDate}
+                    className="flex items-center gap-2 rounded-full bg-emerald-50 py-1 pl-3 pr-1 text-sm text-emerald-900"
+                  >
+                    {format(parseISO(selectedDate), "EEE, d MMM yyyy")}
+                    <button
+                      type="button"
+                      onClick={() => removeSelectedDate(selectedDate)}
+                      aria-label={`Remove ${format(
+                        parseISO(selectedDate),
+                        "EEE, d MMM yyyy"
+                      )} from selected dates`}
+                      className="rounded-full px-2 py-0.5 text-emerald-800 hover:bg-emerald-100"
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-      <section className="bg-white rounded-xl shadow p-4">
-        <h2 className="font-semibold mb-2">Request leave for this date</h2>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Your name"
-          className="w-full border rounded px-3 py-3 mb-3"
-        />
-        <button
-          onClick={requestLeave}
-          className="w-full bg-blue-600 text-white rounded py-3 font-medium"
-        >
-          Request leave
-        </button>
-        {message && <p className="text-sm mt-3 text-gray-700">{message}</p>}
-      </section>
+          {loadError && (
+            <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+              {loadError}
+            </p>
+          )}
+
+          <section className="bg-white rounded-xl shadow p-4 mb-4">
+            <h2 className="font-semibold mb-2">Already on leave</h2>
+            {dates.length === 0 ? (
+              <p className="text-gray-500 text-sm">No dates selected.</p>
+            ) : loading ? (
+              <p className="text-gray-500 text-sm">Loading...</p>
+            ) : (
+              <ul className="space-y-4">
+                {dates.map((selectedDate) => {
+                  const dateMembers = members.filter(
+                    (member) => member.leave_date === selectedDate
+                  );
+
+                  return (
+                    <li key={selectedDate}>
+                      <h3 className="mb-2 text-sm font-medium text-gray-700">
+                        {format(parseISO(selectedDate), "EEE, d MMM yyyy")}
+                      </h3>
+                      {dateMembers.length === 0 ? (
+                        <p className="text-gray-500 text-sm">Nobody has reserved this date.</p>
+                      ) : (
+                        <ul className="space-y-1">
+                          {dateMembers.map((member) => (
+                            <li
+                              key={member.id}
+                              className="flex items-center justify-between gap-3 bg-red-100 text-red-800 rounded px-3 py-2"
+                            >
+                              <span className="break-words">{member.member_name}</span>
+                              <button
+                                type="button"
+                                onClick={() => removeLeave(member)}
+                                disabled={deletingId !== null}
+                                aria-label={`Remove leave for ${member.member_name}`}
+                                className="shrink-0 rounded border border-red-300 px-2 py-1 text-sm disabled:opacity-50"
+                              >
+                                {deletingId === member.id ? "Removing..." : "Remove"}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="bg-white rounded-xl shadow p-4">
+            <label htmlFor="member-name" className="font-semibold mb-2 block">
+              Your name
+            </label>
+            <input
+              id="member-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Your name"
+              className="w-full border rounded px-3 py-3 mb-3"
+            />
+            <button
+              type="button"
+              onClick={requestLeave}
+              disabled={requesting || loadError !== "" || dates.length === 0}
+              className="w-full bg-blue-600 text-white rounded py-3 font-medium disabled:opacity-50"
+            >
+              {requesting
+                ? "Requesting..."
+                : dates.length === 0
+                  ? "Request leave"
+                  : `Request leave for ${dates.length} ${
+                      dates.length === 1 ? "date" : "dates"
+                    }`}
+            </button>
+            {message && <p role="status" className="text-sm mt-3 text-gray-700">{message}</p>}
+          </section>
+        </>
+      )}
     </main>
   );
 }
 
 export default function DatePage() {
   return (
-    <Suspense fallback={<main className="min-h-screen p-4">Loading date...</main>}>
+    <Suspense fallback={<main className="min-h-screen p-4">Loading dates...</main>}>
       <DatePageContent />
     </Suspense>
   );
