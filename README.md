@@ -29,6 +29,12 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
+## Supabase keepalive
+
+The Vercel Cron Job at `/api/cron/db-keepalive` performs a one-row read from `leaves` on every third day of the month during the 04:00 UTC hour (roughly every three days, with a longer gap at some month boundaries). Set a strong `CRON_SECRET` environment variable in the Vercel project settings for the production environment; Vercel sends it as a bearer token when invoking the job.
+
+This is a best-effort activity ping and does not guarantee that Supabase Free will avoid pausing the project. Use a paid Supabase plan if uninterrupted availability is required.
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
