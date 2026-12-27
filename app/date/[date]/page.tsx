@@ -6,7 +6,12 @@ import Link from "next/link";
 import { format, parseISO } from "date-fns";
 import { supabase } from "@/lib/supabase";
 
-type Leave = { id: number; member_name: string; leave_date: string };
+type Leave = {
+  id: number;
+  member_name: string;
+  leave_date: string;
+  created_at: string;
+};
 
 function isValidDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -20,10 +25,11 @@ function isValidDate(value: string) {
 function fetchLeaves(dates: string[]) {
   return supabase
     .from("leaves")
-    .select("id, member_name, leave_date")
+    .select("id, member_name, leave_date, created_at")
     .in("leave_date", dates)
-    .order("leave_date")
-    .order("created_at");
+    .order("leave_date", { ascending: true })
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
 }
 
 function DatePageContent() {
@@ -127,7 +133,7 @@ function DatePageContent() {
     setMessage(
       `Leave requested for ${dates.length} ${
         dates.length === 1 ? "date" : "dates"
-      }!`
+      }`
     );
     const { data, error: refreshError } = await fetchLeaves(dates);
     if (refreshError) {
@@ -161,13 +167,6 @@ function DatePageContent() {
     setMembers((current) => current.filter((member) => member.id !== leave.id));
     setMessage(`Leave for ${leave.member_name} removed.`);
     setDeletingId(null);
-
-    const remainingDates = dates.filter(
-      (selectedDate) => selectedDate !== leave.leave_date
-    );
-    router.replace(
-      `/date/${remainingDates[0] ?? date}?dates=${remainingDates.join(",")}`
-    );
   }
 
   return (
@@ -186,9 +185,9 @@ function DatePageContent() {
         <>
           <section className="bg-white rounded-xl shadow p-4 mb-4">
             <h2 className="font-semibold mb-2">
-              Selected dates ({dates.length})
+              No.of Selected dates: {dates.length}
             </h2>
-            {dates.length === 0 ? (
+            {/* {dates.length === 0 ? (
               <p className="text-sm text-gray-500">No dates selected.</p>
             ) : (
               <ul className="flex flex-wrap gap-2">
@@ -212,7 +211,7 @@ function DatePageContent() {
                   </li>
                 ))}
               </ul>
-            )}
+            )} */}
           </section>
 
           {loadError && (
@@ -248,7 +247,18 @@ function DatePageContent() {
                               key={member.id}
                               className="flex items-center justify-between gap-3 bg-red-100 text-red-800 rounded px-3 py-2"
                             >
-                              <span className="break-words">{member.member_name}</span>
+                              <div className="min-w-0">
+                                <span className="block break-words font-medium">
+                                  {member.member_name}
+                                </span>
+                                <span className="block text-xs text-red-700/80">
+                                  Requested:{" "}
+                                  {format(
+                                    parseISO(member.created_at),
+                                    "d MMM yyyy, h:mm a"
+                                  )}
+                                </span>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => removeLeave(member)}

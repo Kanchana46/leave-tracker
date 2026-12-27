@@ -1,15 +1,43 @@
 "use client";
 
-import { startTransition, useEffect, useState } from "react";
+import {
+  createContext,
+  startTransition,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { DayPicker } from "react-day-picker";
+import { DayButton, DayPicker, type DayButtonProps } from "react-day-picker";
 import { format, parseISO } from "date-fns";
 import "react-day-picker/style.css";
 import { supabase } from "@/lib/supabase";
 
+const ReservationCountsContext = createContext<Record<string, number>>({});
+
+function ReservationCountDayButton(props: DayButtonProps) {
+  const reservationCounts = useContext(ReservationCountsContext);
+  const count = reservationCounts[format(props.day.date, "yyyy-MM-dd")];
+
+  return (
+    <DayButton {...props}>
+      {props.children}
+      {count !== undefined && (
+        <span className="leave-calendar-count" aria-hidden="true">
+          {count > 99 ? "99+" : count}
+        </span>
+      )}
+    </DayButton>
+  );
+}
+
 export default function Home() {
   const router = useRouter();
   const [reserved, setReserved] = useState<Date[]>([]);
+  const [reservationCounts, setReservationCounts] = useState<
+    Record<string, number>
+  >({});
   const [selected, setSelected] = useState<Date[]>([]);
   const [endMonth, setEndMonth] = useState<Date | null>(null);
   const [error, setError] = useState("");
@@ -32,8 +60,12 @@ export default function Home() {
         setError("Could not load leave data. Please try again later.");
         return;
       }
-      const unique = Array.from(new Set((data ?? []).map((r) => r.leave_date)));
-      setReserved(unique.map((d) => parseISO(d)));
+      const counts: Record<string, number> = {};
+      for (const { leave_date } of data ?? []) {
+        counts[leave_date] = (counts[leave_date] ?? 0) + 1;
+      }
+      setReservationCounts(counts);
+      setReserved(Object.keys(counts).map((leaveDate) => parseISO(leaveDate)));
     }
     load();
   }, []);
@@ -47,7 +79,7 @@ export default function Home() {
             TEAM PLANNER
           </p>
           <h1 className="mt-5 text-3xl font-semibold tracking-tight text-[#183127] sm:text-4xl">
-            Team leave calendar
+            Team leave calendar - PBU
           </h1>
           <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-600 sm:text-base">
             Plan time away together. Choose dates to check availability and
@@ -71,13 +103,21 @@ export default function Home() {
                 Choose a day
               </h2>
             </div>
-            <div className="rounded-2xl border border-white/80 bg-white/75 px-3 py-2 text-center shadow-sm">
-              <span className="block text-lg font-semibold leading-5 text-[#183127]">
-                {reserved.length}
-              </span>
-              <span className="text-xs text-slate-500">
-                {reserved.length === 1 ? "date" : "dates"} reserved
-              </span>
+            <div className="flex flex-col items-center gap-2">
+              <div className="flex items-baseline gap-1 whitespace-nowrap rounded-2xl border border-white/80 bg-white/75 px-3 py-2 text-center shadow-sm">
+                <span className="text-xs text-slate-500 text-[#183127]">
+                  {reserved.length}
+                </span>
+                <span className="text-xs text-slate-500">
+                  {reserved.length === 1 ? "date" : "dates"} reserved
+                </span>
+              </div>
+              <Link
+                href="/activity"
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-100 bg-white/75 px-3 py-2 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-white"
+              >
+                See Activity <span aria-hidden="true">→</span>
+              </Link>
             </div>
           </div>
 
@@ -87,9 +127,11 @@ export default function Home() {
                 <span className="h-3 w-3 rounded-full border border-[#f2c8bf] bg-[#fff0ec]" />
                 Reserved
               </span>
-              <span className="text-xs text-slate-500">
-                Select one or more dates to request leave
-              </span>
+              <div className="ml-auto flex flex-col items-end text-right text-xs text-slate-500">
+                <span>Select one or more dates to request leave</span>
+                <span>Count on top of the date shows no. of leave requests</span>
+
+              </div>
             </div>
 
             {error && (
@@ -103,22 +145,24 @@ export default function Home() {
 
             <div className="leave-calendar mx-auto w-fit max-w-full overflow-x-auto rounded-2xl bg-[#fafcf9] p-2 sm:p-3">
               {endMonth ? (
-                <DayPicker
-                  mode="multiple"
-                  className="mx-auto"
-                  endMonth={endMonth}
-                  selected={selected}
-                  onSelect={(days) => setSelected(days ?? [])}
-                  modifiers={{ reserved }}
-                  modifiersClassNames={{ reserved: "leave-calendar-reserved" }}
-                />
+                <ReservationCountsContext.Provider value={reservationCounts}>
+                  <DayPicker
+                    mode="multiple"
+                    className="mx-auto"
+                    endMonth={endMonth}
+                    selected={selected}
+                    onSelect={(days) => setSelected(days ?? [])}
+                    modifiers={{ reserved }}
+                    modifiersClassNames={{ reserved: "leave-calendar-reserved" }}
+                    components={{ DayButton: ReservationCountDayButton }}
+                  />
+                </ReservationCountsContext.Provider>
               ) : (
                 <p className="px-5 py-12 text-center text-sm text-slate-500">
                   Loading calendar...
                 </p>
               )}
             </div>
-
             {selected.length > 0 && (
               <div className="mt-5 rounded-2xl border border-emerald-100 bg-[#f7fbf7] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -163,6 +207,7 @@ export default function Home() {
               </div>
             )}
           </div>
+
         </section>
 
         <p className="mt-6 text-center text-xs text-slate-500">
