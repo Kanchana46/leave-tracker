@@ -35,6 +35,17 @@ The Vercel Cron Job at `/api/cron/db-keepalive` performs a one-row read from `le
 
 This is a best-effort activity ping and does not guarantee that Supabase Free will avoid pausing the project. Use a paid Supabase plan if uninterrupted availability is required.
 
+## Leave request names
+
+Set `NEXT_PUBLIC_LEAVE_MEMBERS` to a JSON array of names in `.env` for local development and in the deployment environment settings for production:
+
+```env
+NEXT_PUBLIC_LEAVE_MEMBERS=["Dr. Mangala","Dr. Ashoka","Dr. Shyama","Dr. Lakshila","Dr. Rukshan","Dr. Diluksha"]
+```
+
+The request form displays these names in ascending alphabetical order.
+Daily leave capacity is based on this list: three fewer than the configured names on Mondays and Wednesdays, and two fewer on other days. With six names, that allows three leaves on Mondays and Wednesdays and four on other days.
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.

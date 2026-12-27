@@ -13,6 +13,46 @@ type Leave = {
   created_at: string;
 };
 
+function parseLeaveNames(value: string | undefined) {
+  if (!value) {
+    return {
+      names: [],
+      error: "Name options are not configured. Set NEXT_PUBLIC_LEAVE_MEMBERS.",
+    };
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length === 0 ||
+      !parsed.every(
+        (name): name is string =>
+          typeof name === "string" && name.trim().length > 0
+      )
+    ) {
+      throw new Error("Invalid name list");
+    }
+
+    return {
+      names: parsed
+        .map((name) => name.trim())
+        .sort((first, second) => first.localeCompare(second, "en")),
+      error: "",
+    };
+  } catch {
+    return {
+      names: [],
+      error:
+        "Name options are invalid. Set NEXT_PUBLIC_LEAVE_MEMBERS to a JSON array of names.",
+    };
+  }
+}
+
+const leaveNameOptions = parseLeaveNames(
+  process.env.NEXT_PUBLIC_LEAVE_MEMBERS
+);
+
 function isValidDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -30,6 +70,12 @@ function fetchLeaves(dates: string[]) {
     .order("leave_date", { ascending: true })
     .order("created_at", { ascending: true })
     .order("id", { ascending: true });
+}
+
+function maximumLeavesFor(date: string) {
+  const dayOfWeek = parseISO(date).getDay();
+  const reduction = dayOfWeek === 1 || dayOfWeek === 3 ? 3 : 2;
+  return Math.max(0, leaveNameOptions.names.length - reduction);
 }
 
 function DatePageContent() {
@@ -97,9 +143,12 @@ function DatePageContent() {
   }, [dateKey]);
 
   async function requestLeave() {
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setMessage("Please enter your name.");
+    if (loading) {
+      setMessage("Please wait while leave data loads.");
+      return;
+    }
+    if (!leaveNameOptions.names.includes(name)) {
+      setMessage("Please select your name.");
       return;
     }
     if (hasInvalidDate || dates.length === 0) {
@@ -112,9 +161,37 @@ function DatePageContent() {
     }
 
     setRequesting(true);
+    const { data: latestMembers, error: capacityError } = await fetchLeaves(
+      dates
+    );
+    if (capacityError) {
+      console.error("Error checking leave capacity:", capacityError);
+      setLoadError("Could not verify leave capacity. Please try again.");
+      setRequesting(false);
+      return;
+    }
+
+    const currentMembers = latestMembers ?? [];
+    setMembers(currentMembers);
+    const fullDates = dates.filter((selectedDate) => {
+      const leaveCount = currentMembers.filter(
+        (member) => member.leave_date === selectedDate
+      ).length;
+      return leaveCount >= maximumLeavesFor(selectedDate);
+    });
+    if (fullDates.length > 0) {
+      setMessage(
+        `Maximum leave capacity reached for ${fullDates
+          .map((fullDate) => format(parseISO(fullDate), "EEE, d MMM yyyy"))
+          .join(", ")}. No leave was requested.`
+      );
+      setRequesting(false);
+      return;
+    }
+
     const { error } = await supabase.from("leaves").insert(
       dates.map((leaveDate) => ({
-        member_name: trimmed,
+        member_name: name,
         leave_date: leaveDate,
       }))
     );
@@ -238,6 +315,13 @@ function DatePageContent() {
                       <h3 className="mb-2 text-sm font-medium text-gray-700">
                         {format(parseISO(selectedDate), "EEE, d MMM yyyy")}
                       </h3>
+                      <p className="mb-2 text-xs text-gray-500">
+                        {leaveNameOptions.error
+                          ? "Leave capacity unavailable."
+                          : `${dateMembers.length} of ${maximumLeavesFor(
+                              selectedDate
+                            )} leaves reserved.`}
+                      </p>
                       {dateMembers.length === 0 ? (
                         <p className="text-gray-500 text-sm">Nobody has reserved this date.</p>
                       ) : (
@@ -283,17 +367,38 @@ function DatePageContent() {
             <label htmlFor="member-name" className="font-semibold mb-2 block">
               Your name
             </label>
-            <input
+            {leaveNameOptions.error && (
+              <p
+                role="alert"
+                className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-700"
+              >
+                {leaveNameOptions.error}
+              </p>
+            )}
+            <select
               id="member-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="Your name"
-              className="w-full border rounded px-3 py-3 mb-3"
-            />
+              disabled={leaveNameOptions.names.length === 0}
+              className="w-full border rounded px-3 py-3 mb-3 disabled:opacity-50"
+            >
+              <option value="">Select your name</option>
+              {leaveNameOptions.names.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               onClick={requestLeave}
-              disabled={requesting || loadError !== "" || dates.length === 0}
+              disabled={
+                requesting ||
+                loading ||
+                loadError !== "" ||
+                dates.length === 0 ||
+                leaveNameOptions.names.length === 0
+              }
               className="w-full bg-blue-600 text-white rounded py-3 font-medium disabled:opacity-50"
             >
               {requesting
